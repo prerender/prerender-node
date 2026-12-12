@@ -17,9 +17,13 @@ var prerender = module.exports = function(req, res, next) {
         });
         return res.end(cachedRender);
       } else if (typeof cachedRender == 'object') {
-        res.writeHead(cachedRender.status || 200, {
-          "Content-Type": "text/html"
-        });
+        var status = cachedRender.status || 200;
+        var headers = { "Content-Type": "text/html" };
+        // Cache stores such as Redis may return the status as a string.
+        if (cachedRender.location && [301, 302, 303, 307, 308].indexOf(Number(status)) !== -1) {
+          headers.Location = cachedRender.location;
+        }
+        res.writeHead(status, headers);
         return res.end(cachedRender.body || '');
       }
     }

@@ -319,6 +319,36 @@ describe ('Prerender', function(){
       assert.equal(res.end.getCall(0).args[0], '<html>Bad Request</html>');
     });
 
+    it.each([301, '302', 303, 307, 308])('preserves the Location of a cached %s redirect', function(status){
+      var req = { method: 'GET', url: '/old', headers: { 'user-agent': bot }, connection: { encrypted: false } };
+      sandbox.stub(prerender, 'getPrerenderedPageResponse');
+      sandbox.stub(prerender, 'beforeRenderFn').callsArgWith(1, null, {
+        status: status, location: '/new?lang=en'
+      });
+
+      prerender(req, res, next);
+
+      assert.deepStrictEqual(res.writeHead.firstCall.args, [status, {
+        'Content-Type': 'text/html',
+        Location: '/new?lang=en'
+      }]);
+      assert.equal(res.end.firstCall.args[0], '');
+      assert.equal(prerender.getPrerenderedPageResponse.callCount, 0);
+      assert.equal(next.callCount, 0);
+    });
+
+    it.each([[200, '/old'], [302, null], [301, '']])('omits Location for a cached %s without a usable redirect', function(status, location){
+      var req = { method: 'GET', url: '/', headers: { 'user-agent': bot }, connection: { encrypted: false } };
+      sandbox.stub(prerender, 'beforeRenderFn').callsArgWith(1, null, {
+        status: status, location: location, body: 'cached'
+      });
+
+      prerender(req, res, next);
+
+      assert.deepStrictEqual(res.writeHead.firstCall.args, [status, { 'Content-Type': 'text/html' }]);
+      assert.equal(res.end.firstCall.args[0], 'cached');
+    });
+
     it('calls afterRender with error if the prerender service is unavailable', async function(){
       var req = { method: 'GET', url: '/fail', headers: { 'user-agent': bot, host: 'google.com' }, connection: { encrypted: false } };
 
