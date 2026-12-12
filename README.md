@@ -67,6 +67,8 @@ app.use(require('prerender-node').blacklisted(['/search', '/users/.*/profile']))
 ### beforeRender
 
 This method is intended to be used for caching, but could be used to save analytics or anything else you need to do for each crawler request. If you return a string from beforeRender, the middleware will serve that to the crawler (with status `200`) instead of making a request to the prerender service. If you return an object the middleware will look for a `status` and `body` property (defaulting to `200` and `""` respectively) and serve those instead.
+
+For a cached redirect (301, 302, 303, 307 or 308), include the destination in `location` to send the `Location` response header. For example, `done(null, {status: 301, location: "/new-page"})` serves a redirect with an empty body.
 ```js
 app.use(require('prerender-node').set('beforeRender', function(req, done) {
 	// do whatever you need to do
@@ -131,9 +133,9 @@ This express middleware is ready to be used with [redis](http://redis.io/) or [m
 
 When setting up the middleware, you can add a `beforeRender` function and `afterRender` function for caching.
 
-Here's an example testing a local redis cache:
+These examples use the node-redis v3 callback API with a local Redis cache.
 
-	$ npm install redis
+	$ npm install redis@3
 
 ```js
 var redis = require("redis"),
@@ -151,17 +153,20 @@ or
 ```js
 var redis = require("redis"),
 client = redis.createClient(),
-cacheableStatusCodes = {200: true, 302: true, 404: true};
+cacheableStatusCodes = {200: true, 301: true, 302: true, 404: true};
 
 prerender.set('beforeRender', function(req, done) {
-  client.hmget(req.url, 'body', 'status', function (err, fields) {
+  client.hmget(req.url, 'body', 'status', 'location', function (err, fields) {
     if (err) return done(err);
-    done(err, {body: fields[0], status: fields[1]});
+    // Treat a miss or a redirect cached without its destination as a cache miss.
+    if (!fields[1] || ([301, 302].includes(Number(fields[1])) && !fields[2])) return done();
+    done(null, {body: fields[0], status: fields[1], location: fields[2]});
   });
 }).set('afterRender', function(err, req, prerender_res) {
   // Don't cache responses that might be temporary like 500 or 504.
-  if (cacheableStatusCodes[prerender_res.statusCode]) {
-    client.hmset(req.url, 'body', prerender_res.body, 'status', prerender_res.statusCode);
+  if (!err && prerender_res && cacheableStatusCodes[prerender_res.statusCode]) {
+    client.hmset(req.url, 'body', prerender_res.body, 'status', prerender_res.statusCode,
+      'location', prerender_res.headers.location || '');
   }
 });
 ```
